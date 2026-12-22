@@ -1,4 +1,5 @@
 use crate::{Polygon, Vector2, is_nearly_equal, shape_type::ShapeType};
+use alloc::{vec, vec::Vec};
 
 /// Information about a collision between two shapes.
 ///  - `normal` is the direction of the collision

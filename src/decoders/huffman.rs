@@ -1,12 +1,14 @@
 use crate::decoders::bitreader::LSBBitReader;
 use crate::decoders::mp3_consts::*;
 use crate::error::CoreError;
-use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use alloc::collections::BTreeMap;
+use alloc::sync::Arc;
+use alloc::{vec, vec::Vec};
+use spin::Once;
 
 pub struct HuffmanTable<T> {
     entries: Vec<(u32, u8, T)>,
-    fast: OnceLock<FastTable<T>>,
+    fast: Once<FastTable<T>>,
 }
 
 enum Node<T> {
@@ -228,7 +230,7 @@ impl<T: Copy> HuffmanTable<T> {
 
         Ok(Self {
             entries: entries.to_vec(),
-            fast: OnceLock::new(),
+            fast: Once::new(),
         })
     }
 

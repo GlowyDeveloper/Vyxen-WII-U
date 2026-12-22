@@ -1,12 +1,20 @@
 <div align="center">
 
-# Vyxen
+# Vyxen-WII-U
 
 **A Godot-style game engine library written in Rust, made for the WII U**
 
 </div>
 
 An unoffical fork of the Vyxen project, edited to be made for the WII U.
+
+## TO-DO
+
+A list that needs to be done before this iss a match to Vyxen.
+
+- Audio
+- Video
+- Graphics
 
 ## MSRV
 

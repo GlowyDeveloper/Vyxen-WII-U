@@ -2,7 +2,9 @@ use crate::{
     decoders::{AudioRes, bitreader::MSBBitReader, huffman::Mp3Tables, mp3_consts::*},
     error::{AudioError, CoreError, Error},
 };
-use std::{f32, f64::consts::PI, sync::OnceLock};
+use alloc::{boxed::Box, format, vec, vec::Vec};
+use core::{f32, f64::consts::PI};
+use spin::Once;
 
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 pub enum Mode {
@@ -148,7 +150,7 @@ pub fn read_side_info(
 }
 
 fn mp3_tables() -> Result<&'static Mp3Tables, CoreError> {
-    static TABLES: OnceLock<Result<Mp3Tables, CoreError>> = OnceLock::new();
+    static TABLES: Once<Result<Mp3Tables, CoreError>> = Once::new();
     match TABLES.get_or_init(Mp3Tables::new) {
         Ok(tables) => Ok(tables),
         Err(e) => Err(e.clone()),
@@ -179,7 +181,7 @@ impl Dsp {
         let frac = [
             1.0f64,
             2f64.powf(0.25),
-            std::f64::consts::SQRT_2,
+            f64::consts::SQRT_2,
             2f64.powf(0.75),
         ]
         .map(|v| v as f32);
@@ -265,7 +267,7 @@ impl Dsp {
 }
 
 fn dsp() -> &'static Dsp {
-    static DSP: OnceLock<Box<Dsp>> = OnceLock::new();
+    static DSP: Once<Box<Dsp>> = Once::new();
     DSP.get_or_init(|| Box::new(Dsp::new()))
 }
 
@@ -802,7 +804,7 @@ pub fn read_scale_factors(
             }
         }
     } else {
-        let groups: [(std::ops::Range<usize>, u8); 4] = [
+        let groups: [(core::ops::Range<usize>, u8); 4] = [
             (0..6, slen1),
             (6..11, slen1),
             (11..16, slen2),
@@ -1058,7 +1060,7 @@ struct F4([f32; 4]);
 impl F4 {
     const ZERO: F4 = F4([0.0; 4]);
 }
-impl std::ops::Add for F4 {
+impl core::ops::Add for F4 {
     type Output = F4;
     #[inline(always)]
     fn add(self, o: F4) -> F4 {
@@ -1070,7 +1072,7 @@ impl std::ops::Add for F4 {
         ])
     }
 }
-impl std::ops::Sub for F4 {
+impl core::ops::Sub for F4 {
     type Output = F4;
     #[inline(always)]
     fn sub(self, o: F4) -> F4 {
@@ -1082,7 +1084,7 @@ impl std::ops::Sub for F4 {
         ])
     }
 }
-impl std::ops::Mul<f32> for F4 {
+impl core::ops::Mul<f32> for F4 {
     type Output = F4;
     #[inline(always)]
     fn mul(self, k: f32) -> F4 {
@@ -1225,11 +1227,11 @@ pub fn apply_joint_stereo(
         let short_b = sfb_short_boundaries_for(sample_rate);
 
         let intensity_ratios = |is_pos: u8| -> (f32, f32) {
-            static TABLE: OnceLock<[(f32, f32); 7]> = OnceLock::new();
+            static TABLE: Once<[(f32, f32); 7]> = Once::new();
             TABLE.get_or_init(|| {
                 let mut t = [(0f32, 0f32); 7];
                 for (i, slot) in t.iter_mut().enumerate() {
-                    let angle = (i as f64) * std::f64::consts::PI / 12.0;
+                    let angle = (i as f64) * f64::consts::PI / 12.0;
                     let tan_val = angle.tan();
                     let k_l = (tan_val / (1.0 + tan_val)) as f32;
                     let k_r = (1.0 / (1.0 + tan_val)) as f32;

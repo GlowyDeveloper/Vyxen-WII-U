@@ -1,6 +1,9 @@
-[env]
-PKG_CONFIG_ALLOW_CROSS = "1"
-PKG_CONFIG_ALL_STATIC = "1"
-
 [build]
-rustdocflags = ["-D", "warnings"]
+target = "powerpc-cafe-nintendo.json"
+rustflags = ["--cfg", "getrandom_backend=\"custom\""]
+
+[unstable]
+build-std = ["core", "alloc", "compiler_builtins"]
+build-std-features = ["compiler-builtins-mem"]
+json-target-spec = true
+unstable-options = true

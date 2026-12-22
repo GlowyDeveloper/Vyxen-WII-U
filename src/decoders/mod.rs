@@ -1,5 +1,6 @@
 use crate::decoders::markers::*;
 use crate::error::{AudioError, CoreError, Error};
+use alloc::vec::Vec;
 
 pub mod bitreader;
 pub mod crc;

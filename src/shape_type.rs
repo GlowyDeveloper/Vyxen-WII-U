@@ -1,4 +1,5 @@
 use crate::{Box, Circle, Polygon, geometry::Shape};
+use alloc::vec::Vec;
 
 /// An enum representing the type of shapes that many types can have.
 #[derive(Debug, Clone, PartialEq)]

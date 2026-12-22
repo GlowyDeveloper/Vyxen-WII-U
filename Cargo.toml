@@ -13,7 +13,6 @@ readme = "README.md"
 
 [lib]
 name = "vyxen"
-crate-type = ["lib", "cdylib", "staticlib"]
 
 [workspace]
 resolver = "3"
@@ -34,49 +33,25 @@ debug = "line-tables-only"
 debug = false
 
 [dependencies]
-wgpu = "30.0.2"
-winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
+getrandom = "0.3"
+hashbrown = "0.17.2"
+spin = { version = "0.12.3", default-features = false, features = ["mutex", "once", "spin_mutex", "portable-atomic"] }
+portable-atomic = "1"
+
+# wgpu = "30.0.2"
+# winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
 bytemuck = { version = "1.25.2", features = ["derive"] }
 
-skrifa = "0.50.0"
-zeno = "0.3.3"
+skrifa = { version = "0.50.0", default-features = false, features = ["libm"] }
+zeno = { version = "0.3.3", default-features = false, features = ["libm", "eval"] }
 
 zune-jpeg = { version = "0.5.15", default-features = false }
-png = { version = "0.18.1", default-features = false, features = ["zlib-rs"] }
 
 log = "0.4.35"
-thiserror = "2.0.21"
+thiserror = { version = "2.0.21", default-features = false }
 
-cpal = "0.18.2"
+# cpal = "0.18.2"
 
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-wasm-bindgen = "0.2.130"
-wasm-bindgen-futures = "0.4.80"
-web-time = "1.1.0"
-js-sys = "0.3.107"
-web-sys = { version = "0.3.107", features = [
-    "Blob",
-    "BlobPropertyBag",
-    "Document",
-    "Element",
-    "HtmlVideoElement",
-    "ImageData",
-    "OffscreenCanvas",
-    "OffscreenCanvasRenderingContext2d",
-    "Url",
-    "Window",
-    "MediaError",
-] }
-wgpu = { version = "30.0.2", features = ["webgl", "webgpu"] }
-cpal = { version = "0.18.2", features = ["wasm-bindgen"] }
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-gstreamer = "0.24.5"
-gstreamer-video = "0.24.5"
-gstreamer-app = "0.24.5"
-
-[target.'cfg(target_os = "linux")'.dependencies]
-winit = { version = "0.30.13" }
-
-[target.'cfg(target_os = "android")'.dependencies]
-winit = { version = "0.30.13", default-features = false, features = ["android-native-activity"] }
+# gstreamer = "0.24.5"
+# gstreamer-video = "0.24.5"
+# gstreamer-app = "0.24.5"

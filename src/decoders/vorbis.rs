@@ -1,7 +1,3 @@
-use std::{collections::HashMap, sync::Arc};
-
-use log::debug;
-
 use crate::{
     decoders::{
         AudioRes,
@@ -12,6 +8,10 @@ use crate::{
     },
     error::{AudioError, CoreError, Error},
 };
+use alloc::sync::Arc;
+use alloc::{format, vec, vec::Vec};
+use hashbrown::HashMap;
+use log::debug;
 
 pub struct VorbisCodebook {
     pub dimensions: u16,
@@ -340,7 +340,7 @@ fn vorbis_window(
     right_begin: usize,
     right_end: usize,
 ) -> Vec<f32> {
-    use std::f32::consts::FRAC_PI_2;
+    use core::f32::consts::FRAC_PI_2;
     let mut window = vec![0f32; n];
 
     let left_len = (left_end - left_begin) as f32;
@@ -1109,7 +1109,7 @@ fn synthesize_floor0_curve(lsp_coeffs: &[f32], order: usize, n: usize) -> Vec<f3
     let mut curve = vec![0f32; n];
 
     for (i, out) in curve.iter_mut().enumerate() {
-        let cos_w = 2.0 * (std::f32::consts::PI * i as f32 / n as f32).cos();
+        let cos_w = 2.0 * (f32::consts::PI * i as f32 / n as f32).cos();
         let mut p = 1.0f32;
         let mut q = 1.0f32;
         let mut j = 0;
@@ -1410,7 +1410,7 @@ impl ImdctTable {
         let q = m / 2;
         debug_assert!(q >= 8 && q.is_power_of_two());
         let mf = m as f64;
-        let pi = std::f64::consts::PI;
+        let pi = f64::consts::PI;
 
         let pre = (0..q)
             .map(|i| {
@@ -1896,7 +1896,7 @@ pub fn decode_vorbis_ogg(stream_packets: Vec<&[u8]>) -> Result<AudioRes, Error> 
                 &mut residue_scratch,
             )?;
             for (local, &ch) in channels_in_submap.iter().enumerate() {
-                residue_out[ch] = std::mem::take(&mut submap_out[local]);
+                residue_out[ch] = core::mem::take(&mut submap_out[local]);
             }
         }
 

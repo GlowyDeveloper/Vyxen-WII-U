@@ -1,6 +1,7 @@
-use std::sync::OnceLock;
-
+use alloc::vec;
+use alloc::vec::Vec;
 use log::debug;
+use spin::Once;
 
 use crate::{
     Vector2,
@@ -363,7 +364,7 @@ fn read_dynamic_tables(
 }
 
 fn fixed_tables() -> Result<&'static (Vec<u32>, Vec<u32>), CoreError> {
-    static FIXED: OnceLock<(Vec<u32>, Vec<u32>)> = OnceLock::new();
+    static FIXED: Once<(Vec<u32>, Vec<u32>)> = Once::new();
     if let Some(tables) = FIXED.get() {
         return Ok(tables);
     }

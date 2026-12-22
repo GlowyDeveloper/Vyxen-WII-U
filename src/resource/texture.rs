@@ -4,18 +4,9 @@ use crate::{
     error::{CoreError, Error},
     resource::{Resource, color::Color},
 };
-use std::{
-    any::Any,
-    io::ErrorKind,
-};
-use zune_jpeg::{
-    errors::DecodeErrors,
-    zune_core::{
-        bytestream::{ZByteIoError, ZCursor},
-        colorspace::ColorSpace,
-        options::DecoderOptions,
-    },
-};
+use alloc::vec::Vec;
+use core::any::Any;
+use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
 
 /// Texture/Image type
 ///
@@ -63,14 +54,6 @@ impl Resource for Texture {
             let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA);
             let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(data), options);
             let pixels = decoder.decode().map_err(|e| match e {
-                DecodeErrors::IoErrors(e) => match e {
-                    ZByteIoError::Generic(_) => Error::Io(ErrorKind::Other),
-                    ZByteIoError::NotEnoughBuffer(_, _) => Error::Io(ErrorKind::FileTooLarge),
-                    ZByteIoError::NotEnoughBytes(_, _) => Error::Io(ErrorKind::InvalidData),
-                    ZByteIoError::SeekError(_) => Error::Io(ErrorKind::NotSeekable),
-                    ZByteIoError::SeekErrorOwned(_) => Error::Io(ErrorKind::NotSeekable),
-                    ZByteIoError::TryFromIntError(_) => Error::Io(ErrorKind::Other),
-                },
                 _ => CoreError::InvalidJPEG.into(),
             })?;
             let (width, height) = decoder.dimensions().unwrap();
@@ -205,21 +188,15 @@ mod tests {
 
     #[test]
     fn test_magic_numbers() {
-        let png_chunk = [
-            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
-        ];
+        let png_chunk = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
         let png = Texture::load(&png_chunk);
         assert_ne!(png.err().unwrap().to_string(), "Unsupported image format");
 
-        let jpeg_chunk = [
-            0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46
-        ];
+        let jpeg_chunk = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46];
         let jpeg = Texture::load(&jpeg_chunk);
         assert_ne!(jpeg.err().unwrap().to_string(), "Unsupported image format");
 
-        let webp_chunk = [
-            0x52, 0x49, 0x46, 0x46, 0x88, 0x0D, 0x00, 0x00
-        ];
+        let webp_chunk = [0x52, 0x49, 0x46, 0x46, 0x88, 0x0D, 0x00, 0x00];
         let webp = Texture::load(&webp_chunk);
         assert_eq!(
             webp.err().unwrap(),

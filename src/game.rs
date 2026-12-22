@@ -1,14 +1,13 @@
 use crate::{
-    Audio, AudioEngine, AudioHandle, AudioSource, Camera, FrameCap, Scene, SoundHandle, Vector2,
-    WindowConfig,
+    Audio, AudioEngine, AudioHandle, AudioSource, Camera, ElementType, FrameCap, Scene,
+    SoundHandle, Sprite, UiElement, Vector2, WindowConfig,
     error::{CoreError, Error},
     inputs::{Inputs, KeyCode, KeyState, MouseInput, TouchPhase},
     renderer::state::State,
     video_engine::VideoEngine,
 };
-use crate::{ElementType, Sprite, UiElement};
-use std::{path::PathBuf, sync::Arc, time::Duration};
-
+use alloc::{boxed::Box, string::String, sync::Arc, vec::Vec};
+use core::time::Duration;
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalPosition, LogicalSize, Position, Size},
@@ -17,20 +16,6 @@ use winit::{
     keyboard::PhysicalKey,
     window::{Fullscreen, WindowId},
 };
-
-#[cfg(target_arch = "wasm32")]
-use winit::platform::web::EventLoopExtWebSys;
-
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
-
-#[cfg(target_arch = "wasm32")]
-enum GameEvent {
-    State(Box<State>),
-    Error(Error),
-}
 
 type Callback = Box<dyn FnMut(&mut Game, &Context, Event, f32)>;
 type OnError = Box<dyn FnMut(&mut Game, Error)>;
@@ -53,16 +38,11 @@ pub struct Game {
     callback: Option<Callback>,
     on_error: Option<OnError>,
     ctx: Context,
-    last_redraw: Instant,
+    last_redraw: Duration,
     dt: f32,
-    next_frame_time: Instant,
+    next_frame_time: Duration,
     audio: Option<AudioEngine>,
     video: Option<VideoEngine>,
-
-    #[cfg(target_arch = "wasm32")]
-    audio_resumed: bool,
-    #[cfg(target_arch = "wasm32")]
-    proxy: Option<winit::event_loop::EventLoopProxy<GameEvent>>,
 }
 
 impl Default for Game {
@@ -96,9 +76,6 @@ impl Game {
             }
         };
 
-        // Pass the audio handle (if any) so the video engine can apply the
-        // audio engine's master volume to video playback, which otherwise
-        // bypasses the audio engine's mixer entirely.
         let video = match VideoEngine::new(audio_handle.clone()) {
             Ok(engine) => Some(engine),
             Err(e) => {
@@ -118,16 +95,11 @@ impl Game {
                 config: WindowConfig::new(),
                 audio: audio_handle,
             },
-            last_redraw: Instant::now(),
+            last_redraw: Duration::new(5, 0),
             dt: 0.0,
-            next_frame_time: Instant::now(),
+            next_frame_time: Duration::new(5, 0),
             audio,
             video,
-
-            #[cfg(target_arch = "wasm32")]
-            audio_resumed: false,
-            #[cfg(target_arch = "wasm32")]
-            proxy: None,
         }
     }
 
@@ -281,13 +253,6 @@ impl Game {
             window.set_window_icon(Some(config.icon.clone()));
             window.set_fullscreen(fullscreen);
 
-            #[cfg(target_os = "windows")]
-            {
-                use winit::platform::windows::WindowExtWindows;
-
-                window.set_taskbar_icon(Some(config.icon.clone()));
-            }
-
             if config.max_size.x.is_finite() && config.max_size.y.is_finite() {
                 window.set_max_inner_size(Some(max_size));
             }
@@ -298,7 +263,6 @@ impl Game {
                 window.set_outer_position(position);
             }
 
-            #[cfg(not(target_arch = "wasm32"))]
             match crate::block_on(state.set_window_config(window, config)).unwrap() {
                 Ok(s) => self.state = Some(s),
                 Err(e) => {
@@ -308,28 +272,6 @@ impl Game {
                     } else {
                         log::error!("{}", e);
                     }
-                }
-            }
-
-            #[cfg(target_arch = "wasm32")]
-            {
-                if let Some(state) = self.state.take() {
-                    let proxy = self.proxy.clone().unwrap();
-
-                    wasm_bindgen_futures::spawn_local(async move {
-                        match state.set_window_config(window, config).await {
-                            Ok(s) => {
-                                if proxy.send_event(GameEvent::State(Box::new(s))).is_err() {
-                                    log::error!("Failed to send state event");
-                                }
-                            }
-                            Err(e) => {
-                                if proxy.send_event(GameEvent::Error(e)).is_err() {
-                                    log::error!("Failed to send state event");
-                                }
-                            }
-                        }
-                    });
                 }
             }
         }
@@ -361,34 +303,15 @@ impl Game {
     where
         F: FnMut(&mut Game, &Context, Event, f32) + 'static,
     {
-        #[cfg(target_arch = "wasm32")]
-        let event_loop: EventLoop<GameEvent> = EventLoop::with_user_event()
-            .build()
-            .map_err(|_| CoreError::EventLoopRecreation)?;
-
-        #[cfg(not(target_arch = "wasm32"))]
         let event_loop: EventLoop<State> = EventLoop::with_user_event()
             .build()
             .map_err(|_| CoreError::EventLoopRecreation)?;
 
-        #[cfg(target_arch = "wasm32")]
-        {
-            let proxy = Some(event_loop.create_proxy());
-            self.proxy = proxy;
-        }
-
         self.callback = Some(Box::new(callback));
 
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            event_loop
-                .run_app(&mut self)
-                .map_err(|_| CoreError::EventLoopExecution)?;
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            event_loop.spawn_app(self);
-        }
+        event_loop
+            .run_app(&mut self)
+            .map_err(|_| CoreError::EventLoopExecution)?;
 
         Ok(())
     }
@@ -409,32 +332,13 @@ impl Game {
     /// ```
     #[allow(unused_mut)]
     pub fn run_without_callback(mut self) -> Result<(), CoreError> {
-        #[cfg(target_arch = "wasm32")]
-        let event_loop: EventLoop<GameEvent> = EventLoop::with_user_event()
-            .build()
-            .map_err(|_| CoreError::EventLoopRecreation)?;
-
-        #[cfg(not(target_arch = "wasm32"))]
         let event_loop: EventLoop<State> = EventLoop::with_user_event()
             .build()
             .map_err(|_| CoreError::EventLoopRecreation)?;
 
-        #[cfg(target_arch = "wasm32")]
-        {
-            let proxy = Some(event_loop.create_proxy());
-            self.proxy = proxy;
-        }
-
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            event_loop
-                .run_app(&mut self)
-                .map_err(|_| CoreError::EventLoopExecution)?;
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            event_loop.spawn_app(self);
-        }
+        event_loop
+            .run_app(&mut self)
+            .map_err(|_| CoreError::EventLoopExecution)?;
 
         Ok(())
     }
@@ -699,228 +603,6 @@ impl Game {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-impl ApplicationHandler<GameEvent> for Game {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        let window = Arc::new(
-            event_loop
-                .create_window(self.ctx.config.clone().into())
-                .unwrap(),
-        );
-
-        let config = self.ctx.config.clone();
-        let proxy = self.proxy.clone().unwrap();
-
-        wasm_bindgen_futures::spawn_local(async move {
-            match State::new(window, config).await {
-                Ok(state) => {
-                    if proxy.send_event(GameEvent::State(Box::new(state))).is_err() {
-                        log::error!("Failed to send state event");
-                    }
-                }
-                Err(e) => {
-                    if proxy.send_event(GameEvent::Error(e.into())).is_err() {
-                        log::error!("Failed to send error event");
-                    }
-                }
-            }
-        });
-    }
-
-    fn window_event(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        _window_id: WindowId,
-        event: WindowEvent,
-    ) {
-        if !self.audio_resumed {
-            let is_gesture = matches!(
-                event,
-                WindowEvent::MouseInput {
-                    state: ElementState::Pressed,
-                    ..
-                } | WindowEvent::KeyboardInput {
-                    event: winit::event::KeyEvent {
-                        state: ElementState::Pressed,
-                        ..
-                    },
-                    ..
-                } | WindowEvent::Touch(winit::event::Touch {
-                    phase: winit::event::TouchPhase::Ended,
-                    ..
-                })
-            );
-
-            if is_gesture {
-                if let Some(engine) = &self.audio {
-                    match engine.resume() {
-                        Ok(()) => self.audio_resumed = true,
-                        Err(e) => log::error!("failed to resume audio: {e:?}"),
-                    }
-                }
-            }
-        }
-
-        if let Some(mut callback) = self.callback.take() {
-            let into: Event = match event {
-                WindowEvent::MouseInput { state, button, .. } => {
-                    Event::MouseInput(button.into(), state.into(), self.ctx.cursor_pos)
-                }
-                _ => event.clone().into(),
-            };
-            if into != Event::Unknown {
-                let ctx = self.ctx.clone();
-                callback(self, &ctx, into, self.dt);
-            }
-
-            self.callback = Some(callback);
-        }
-
-        match event {
-            WindowEvent::Resized(physical_size) => {
-                if physical_size.width == 0 || physical_size.height == 0 {
-                    return;
-                }
-
-                if let Some(state) = &mut self.state {
-                    state.resize(physical_size.width, physical_size.height);
-                }
-            }
-            WindowEvent::RedrawRequested => {
-                let now = Instant::now();
-                let dt = (now - self.last_redraw).as_secs_f32();
-                self.last_redraw = now;
-                self.dt = dt;
-
-                self.step(dt);
-
-                self.ctx.inputs.begin_frame();
-
-                if let (Some(engine), Some(scene)) = (&self.audio, &mut self.loaded_scene) {
-                    let handle = engine.handle();
-                    for node in scene.get_nodes_mut().values_mut() {
-                        if let Some(src) = node.get_component_mut::<AudioSource>() {
-                            src.sync(&handle);
-                        }
-                    }
-                }
-
-                if let (Some(engine), Some(scene)) = (&self.video, &self.loaded_scene) {
-                    let handle = engine.handle();
-                    let max_video_dim = self
-                        .state
-                        .as_ref()
-                        .map(|s| s.max_video_texture_dim())
-                        .unwrap_or(2048);
-
-                    for node in scene.get_nodes().values() {
-                        if let Some(sprite) = node.get_component::<Sprite>() {
-                            if let ElementType::Video(video) = sprite.get_element_type() {
-                                handle.sync_video(video, max_video_dim);
-                            }
-                        }
-                        if let Some(ui) = node.get_component::<UiElement>() {
-                            if let ElementType::Video(video) = ui.get_element_type() {
-                                handle.sync_video(video, max_video_dim);
-                            }
-                        }
-                    }
-                }
-
-                if let Some(state) = &mut self.state {
-                    if let Some(scene) = &self.loaded_scene {
-                        match state.update(scene.get_nodes()) {
-                            Ok(_) => {}
-                            Err(e) => {
-                                if let Some(mut err) = self.on_error.take() {
-                                    err(self, e);
-                                    self.on_error = Some(err);
-                                } else {
-                                    log::error!("{}", e);
-                                }
-                                return;
-                            }
-                        }
-                    }
-
-                    match state.render() {
-                        Ok(_) => {}
-                        Err(e) => {
-                            if let Some(mut err) = self.on_error.take() {
-                                err(self, e.into());
-                                self.on_error = Some(err);
-                            } else {
-                                log::error!("{}", e);
-                            }
-                        }
-                    }
-                }
-            }
-            WindowEvent::KeyboardInput { event, .. } => {
-                if let PhysicalKey::Code(code) = event.physical_key {
-                    match event.state {
-                        ElementState::Pressed => self.ctx.inputs.key_pressed(code.into()),
-                        ElementState::Released => self.ctx.inputs.key_released(code.into()),
-                    }
-                }
-            }
-            WindowEvent::CursorMoved { position, .. } => {
-                self.ctx.cursor_pos = Vector2 {
-                    x: position.x as f32,
-                    y: position.y as f32,
-                }
-            }
-            WindowEvent::CloseRequested => {
-                event_loop.exit();
-            }
-            _ => {}
-        }
-    }
-
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        let Some(state) = &self.state else { return };
-
-        match self.ctx.config.frame_cap {
-            FrameCap::Capped(target_fps) if target_fps > 0 => {
-                let frame_duration = Duration::from_secs_f32(1.0 / target_fps as f32);
-                let now = Instant::now();
-
-                if now >= self.next_frame_time {
-                    self.next_frame_time = now + frame_duration;
-                    state.get_window().request_redraw();
-                }
-
-                event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_frame_time));
-            }
-            _ => {
-                event_loop.set_control_flow(ControlFlow::Wait);
-                state.get_window().request_redraw();
-            }
-        }
-    }
-
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: GameEvent) {
-        match event {
-            GameEvent::State(mut state) => {
-                state.get_window().request_redraw();
-                state.resize(
-                    state.get_window().inner_size().width,
-                    state.get_window().inner_size().height,
-                );
-                self.state = Some(*state);
-            }
-            GameEvent::Error(error) => {
-                if let Some(mut err) = self.on_error.take() {
-                    err(self, error);
-                    self.on_error = Some(err);
-                } else {
-                    log::error!("{}", error);
-                }
-            }
-        }
-    }
-}
-
 #[cfg(not(target_arch = "wasm32"))]
 impl ApplicationHandler<State> for Game {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -982,7 +664,7 @@ impl ApplicationHandler<State> for Game {
                 }
             }
             WindowEvent::RedrawRequested => {
-                let now = Instant::now();
+                let now = Duration::new(5, 0);
                 let dt = (now - self.last_redraw).as_secs_f32();
                 self.last_redraw = now;
                 self.dt = dt;
@@ -1078,7 +760,7 @@ impl ApplicationHandler<State> for Game {
         match self.ctx.config.frame_cap {
             FrameCap::Capped(target_fps) if target_fps > 0 => {
                 let frame_duration = Duration::from_secs_f32(1.0 / target_fps as f32);
-                let now = Instant::now();
+                let now = Duration::new(5, 0);
 
                 if now >= self.next_frame_time {
                     self.next_frame_time = now + frame_duration;
@@ -1154,10 +836,6 @@ pub enum Event {
     CloseRequested,
     /// Window closing
     Destroyed,
-    /// A file dropped on the window
-    DroppedFile(PathBuf),
-    /// A file hovered on the window
-    HoveredFile(PathBuf),
     /// A file was hovered, and moved from the window
     HoveredFileCancelled,
     /// Window gained focus

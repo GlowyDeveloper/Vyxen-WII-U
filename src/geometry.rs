@@ -1,5 +1,6 @@
 use crate::{Transform, Vector2};
-use std::any::Any;
+use alloc::{vec, vec::Vec};
+use core::any::Any;
 
 pub trait Shape: Clone {
     fn as_any(&self) -> &dyn Any;

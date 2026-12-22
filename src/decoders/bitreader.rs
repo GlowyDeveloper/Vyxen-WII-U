@@ -1,4 +1,5 @@
 use crate::error::CoreError;
+use alloc::vec::Vec;
 
 pub struct MSBBitReader<'a> {
     data: &'a [u8],

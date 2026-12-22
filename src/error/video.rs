@@ -1,4 +1,5 @@
 use crate::error::{Error, ErrorCategory, ErrorTrait};
+use alloc::string::String;
 
 /// An error type for exclusively video.
 #[derive(Debug, PartialEq, PartialOrd, Clone, thiserror::Error)]

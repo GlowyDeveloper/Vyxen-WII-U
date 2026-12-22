@@ -7,10 +7,9 @@ use crate::{
     error::{AudioError, Error},
     resource::Resource,
 };
-use std::{
-    any::Any,
-    sync::{Arc, Mutex},
-};
+use alloc::{sync::Arc, vec::Vec};
+use core::any::Any;
+use spin::Mutex;
 
 /// Represents an audio resource.
 ///

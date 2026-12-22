@@ -7,6 +7,7 @@ use crate::{
     },
     error::{AudioError, CoreError, Error},
 };
+use alloc::{format, vec, vec::Vec};
 use log::debug;
 
 #[derive(Debug)]

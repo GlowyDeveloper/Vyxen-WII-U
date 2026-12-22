@@ -3,7 +3,8 @@ use crate::{
     error::CoreError,
     physics2d::{Collision, ContactPoints, Manifold},
 };
-use std::collections::HashMap;
+use alloc::vec::Vec;
+use hashbrown::HashMap;
 
 /// Scene to hold nodes in the game
 ///
@@ -522,7 +523,7 @@ impl Scene {
     }
 
     fn narrow_phase(&mut self, node_ids: &[u64]) {
-        let pairs = std::mem::take(&mut self.contact_pairs);
+        let pairs = core::mem::take(&mut self.contact_pairs);
         self.manifolds.clear();
 
         for (ia, ib) in pairs {

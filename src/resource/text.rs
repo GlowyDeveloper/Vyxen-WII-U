@@ -1,4 +1,5 @@
 use crate::{Color, Font};
+use alloc::string::String;
 
 /// Represents a text element to be rendered on the UI.
 ///

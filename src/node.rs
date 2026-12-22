@@ -4,10 +4,9 @@ use crate::{
     physics2d::{Manifold, RigidBody, SoftBody},
     shape_type::{ShapeType, shape_type_from_shape},
 };
-use std::{
-    any::Any,
-    sync::atomic::{AtomicU64, Ordering},
-};
+use alloc::{boxed::Box, string::String, vec, vec::Vec};
+use core::any::Any;
+use portable_atomic::{AtomicU64, Ordering};
 
 static NEXT_NODE_ID: AtomicU64 = AtomicU64::new(1);
 

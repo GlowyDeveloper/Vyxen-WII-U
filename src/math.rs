@@ -1,9 +1,37 @@
-use std::ops::{Add, Div, Mul, Neg, Range, Sub};
+use core::ops::{Add, Div, Mul, Neg, Range, Sub};
+use portable_atomic::{AtomicU64, Ordering};
 
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::{SystemTime, UNIX_EPOCH};
-#[cfg(target_arch = "wasm32")]
-use web_time::{SystemTime, UNIX_EPOCH};
+unsafe extern "C" {
+    fn OSGetSystemTime() -> i64;
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "Rust" fn __getrandom_v03_custom(
+    dest: *mut u8,
+    len: usize,
+) -> Result<(), getrandom::Error> {
+    static STATE: AtomicU64 = AtomicU64::new(0);
+
+    let mut s = STATE.load(Ordering::Relaxed);
+    if s == 0 {
+        s = (OSGetSystemTime() as u64) | 1;
+    }
+
+    let buf = core::slice::from_raw_parts_mut(dest, len);
+    for chunk in buf.chunks_mut(8) {
+        s = s.wrapping_add(0x9e3779b97f4a7c15);
+        let mut z = s;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+        z ^= z >> 31;
+
+        let bytes = z.to_ne_bytes();
+        chunk.copy_from_slice(&bytes[..chunk.len()]);
+    }
+
+    STATE.store(s, Ordering::Relaxed);
+    Ok(())
+}
 
 /// A 2D vector with x and y components.
 ///
@@ -411,6 +439,8 @@ impl Random {
 
     /// Creates a new Random from the current time.
     ///
+    /// Now, instead uses `from_entropy`.
+    ///
     /// # Examples
     /// ```rust
     /// use vyxen::Random;
@@ -420,13 +450,28 @@ impl Random {
     /// let value1 = rng.next_u32();
     /// let value2 = rng.next_u32();
     /// ```
+    #[deprecated]
     pub fn from_time() -> Self {
-        let seed = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos() as u64;
+        Self::from_entropy()
+    }
 
-        Self { state: seed }
+    /// Creates a new Random uses a random number from `getrandom`
+    ///
+    /// # Examples
+    /// ```rust
+    /// use vyxen::Random;
+    ///
+    /// let mut rng = Random::from_entropy();
+    ///
+    /// let value1 = rng.next_u32();
+    /// let value2 = rng.next_u32();
+    /// ```
+    pub fn from_entropy() -> Self {
+        let mut buf = [0u8; 8];
+        getrandom::fill(&mut buf).expect("failed to get entropy");
+        Self {
+            state: u64::from_ne_bytes(buf),
+        }
     }
 
     /// Returns the current seed of the Random.
@@ -836,7 +881,7 @@ impl Matrix4 {
     }
 }
 
-impl std::ops::Mul for Matrix4 {
+impl Mul for Matrix4 {
     type Output = Matrix4;
 
     fn mul(self, rhs: Matrix4) -> Matrix4 {

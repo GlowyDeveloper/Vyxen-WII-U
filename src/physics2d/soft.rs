@@ -5,7 +5,9 @@ use crate::{
     node::Component,
     shape_type::{ShapeType, shape_type_from_shape},
 };
-use std::any::Any;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::any::Any;
 
 /// Default for the spring force
 pub const SPRING_FORCE: f32 = 100.0;
@@ -122,7 +124,7 @@ impl SoftBody {
                     let mut points = Vec::with_capacity(16);
 
                     for i in 0..16 {
-                        let angle = i as f32 * (2.0 * std::f32::consts::PI / 16.0);
+                        let angle = i as f32 * (2.0 * f32::consts::PI / 16.0);
 
                         let x = circle.get_radius() * angle.cos();
                         let y = circle.get_radius() * angle.sin();
@@ -188,7 +190,7 @@ impl SoftBody {
 
         let area = match &shape_type {
             ShapeType::Circle(circle) => {
-                std::f32::consts::PI * circle.get_radius() * circle.get_radius()
+                f32::consts::PI * circle.get_radius() * circle.get_radius()
             }
             ShapeType::Box(bx) => bx.get_width() * bx.get_height(),
             ShapeType::Polygon(polygon) => {
@@ -280,7 +282,7 @@ impl SoftBody {
                     let mut points = Vec::with_capacity(points_count as usize);
 
                     for i in 0..points_count {
-                        let angle = i as f32 * (2.0 * std::f32::consts::PI / points_count as f32);
+                        let angle = i as f32 * (2.0 * f32::consts::PI / points_count as f32);
 
                         let x = circle.get_radius() * angle.cos();
                         let y = circle.get_radius() * angle.sin();
@@ -346,7 +348,7 @@ impl SoftBody {
 
         let area = match &shape_type {
             ShapeType::Circle(circle) => {
-                std::f32::consts::PI * circle.get_radius() * circle.get_radius()
+                f32::consts::PI * circle.get_radius() * circle.get_radius()
             }
             ShapeType::Box(bx) => bx.get_width() * bx.get_height(),
             ShapeType::Polygon(polygon) => {

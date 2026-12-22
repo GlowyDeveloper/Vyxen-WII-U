@@ -1,4 +1,5 @@
 use crate::error::{Error, ErrorCategory, ErrorTrait};
+use alloc::{string::String, vec::Vec};
 
 /// A mixed error type.
 ///

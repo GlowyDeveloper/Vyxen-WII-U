@@ -1,12 +1,8 @@
 use crate::{AudioBus, error::Error, resource::Resource};
-use std::{
-    any::Any,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
-    },
-    time::Duration,
-};
+use alloc::{sync::Arc, vec::Vec};
+use core::{any::Any, time::Duration};
+use portable_atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use spin::Mutex;
 
 #[derive(Debug, Clone)]
 pub(crate) struct RawFrame {

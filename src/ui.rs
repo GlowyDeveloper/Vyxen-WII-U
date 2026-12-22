@@ -4,7 +4,8 @@ use crate::{
     node::Component,
     shape_type::{ShapeType, shape_type_from_shape},
 };
-use std::any::Any;
+use alloc::string::String;
+use core::any::Any;
 
 /// The type of a `UIElement` or `Sprite`.
 #[derive(Debug, Clone, PartialEq)]

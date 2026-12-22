@@ -2,6 +2,7 @@ use crate::{
     decoders::{AudioRes, find_chunk, read_u16_le, read_u32_le, sample_divisor},
     error::{AudioError, CoreError, Error},
 };
+use alloc::vec::Vec;
 use log::debug;
 
 pub const PCM_GUID: [u8; 16] = [

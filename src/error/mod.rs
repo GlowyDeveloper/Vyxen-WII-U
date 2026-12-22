@@ -19,14 +19,6 @@ pub enum Error {
     Renderer(#[from] RendererError),
     #[error(transparent)]
     Core(#[from] CoreError),
-    #[error("I/O error: {0}")]
-    Io(std::io::ErrorKind),
-}
-
-impl From<std::io::Error> for Error {
-    fn from(err: std::io::Error) -> Self {
-        Error::Io(err.kind())
-    }
 }
 
 impl Error {
@@ -87,7 +79,7 @@ pub enum ErrorCategory {
 }
 
 /// A trait that all error types implement (except for `Error`).
-pub trait ErrorTrait: std::error::Error + Send + Sync + Sized + 'static {
+pub trait ErrorTrait: core::error::Error + Send + Sync + Sized + 'static {
     fn category(&self) -> ErrorCategory;
     fn into_error(self) -> Error
     where

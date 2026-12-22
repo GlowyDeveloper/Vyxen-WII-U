@@ -2,8 +2,8 @@ use crate::{
     decoders::{AudioRes, flac::decode_flac, vorbis::decode_vorbis_ogg},
     error::{AudioError, CoreError, Error},
 };
-use std::borrow::Cow;
-use std::collections::HashMap;
+use alloc::{borrow::Cow, vec::Vec};
+use hashbrown::HashMap;
 
 pub struct OggPage<'a> {
     pub granule_pos: u64,
@@ -77,7 +77,7 @@ pub fn decode_ogg(bytes: &[u8]) -> Result<AudioRes, Error> {
                     Cow::Borrowed(slice)
                 } else {
                     buf.extend_from_slice(slice);
-                    Cow::Owned(std::mem::take(buf))
+                    Cow::Owned(core::mem::take(buf))
                 };
                 packets.push((page.serial, packet, granule));
             } else {

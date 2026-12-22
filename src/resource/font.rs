@@ -1,11 +1,10 @@
+use alloc::{vec, vec::Vec};
+use core::any::Any;
+use hashbrown::{HashMap, HashSet};
 use skrifa::{
     FontRef, MetadataProvider,
     outline::{DrawSettings, OutlinePen},
     prelude::{LocationRef, Size},
-};
-use std::{
-    any::Any,
-    collections::{HashMap, HashSet},
 };
 use zeno::{Command, Mask, PathBuilder, Transform};
 

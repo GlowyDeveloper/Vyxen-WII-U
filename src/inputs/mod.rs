@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use hashbrown::HashSet;
 
 pub use keycode::KeyCode;
 use winit::event::{ElementState, MouseButton, TouchPhase as WinitTouchPhase};

@@ -1,4 +1,4 @@
-use std::{any::Any, path::Path};
+use core::any::Any;
 
 use crate::error::Error;
 
@@ -13,27 +13,6 @@ pub mod video;
 pub trait Resource: Sized {
     fn as_any(&self) -> &dyn Any;
     fn load(data: &[u8]) -> Result<Self, Error>;
-}
-
-/// Loads a resource from a file path.
-///
-/// # Examples
-/// ```rust, ignore
-/// use vyxen::{Texture, load_path};
-///
-/// let texture = load_path::<Texture>("test-img.png").unwrap();
-/// ```
-///
-/// # Errors
-///
-/// Returns an error if the file could not be read or the data could not be parsed.
-#[allow(unused)]
-pub fn load_path<T: Resource>(path: impl AsRef<Path>) -> Result<T, Error> {
-    #[cfg(target_arch = "wasm32")]
-    return Err(crate::error::CoreError::NotWASMCompatabile.into());
-
-    let data = std::fs::read(path)?;
-    load_data::<T>(&data)
 }
 
 /// Loads a resource from a byte array.

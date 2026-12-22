@@ -4,7 +4,9 @@ use crate::{
     node::Component,
     shape_type::{ShapeType, shape_type_from_shape},
 };
-use std::any::Any;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::any::Any;
 
 /// A struct representing a rigid body in the physics simulation.
 ///
@@ -110,7 +112,7 @@ impl RigidBody {
 
         let area = match &shape_type {
             ShapeType::Circle(circle) => {
-                std::f32::consts::PI * circle.get_radius() * circle.get_radius()
+                f32::consts::PI * circle.get_radius() * circle.get_radius()
             }
             ShapeType::Box(bx) => bx.get_width() * bx.get_height(),
             ShapeType::Polygon(polygon) => {
