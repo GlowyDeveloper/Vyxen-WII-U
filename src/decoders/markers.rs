@@ -1,0 +1,10 @@
+pub const RIFF_MARKER: &[u8; 4] = b"RIFF";
+pub const RIFF_WAV_FORM: &[u8; 4] = b"WAVE";
+pub const FLAC_HEADER: &[u8; 4] = b"fLaC";
+pub const MP3_HEADER_1_CRC: &[u8; 2] = b"\xFF\xFA";
+pub const MP3_HEADER_1_NOCRC: &[u8; 2] = b"\xFF\xFB";
+pub const MP3_HEADER_2_CRC: &[u8; 2] = b"\xFF\xF2";
+pub const MP3_HEADER_2_NOCRC: &[u8; 2] = b"\xFF\xF3";
+pub const MP3_HEADER_2_5_CRC: &[u8; 2] = b"\xFF\xE2";
+pub const MP3_HEADER_2_5_NOCRC: &[u8; 2] = b"\xFF\xE3";
+pub const OGG_HEADER: &[u8; 4] = b"OggS";

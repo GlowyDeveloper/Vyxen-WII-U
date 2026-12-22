@@ -1,0 +1,12 @@
+[package]
+name = "radio"
+version = "0.1.0"
+license = "MIT OR Apache-2.0"
+edition = "2024"
+rust-version = "1.87.0"
+
+[dependencies]
+vyxen = { path = "../.." }
+console_error_panic_hook = "0.1"
+console_log = "1"
+log = "0.4.34"

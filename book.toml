@@ -1,0 +1,20 @@
+[book]
+title = "Vyxen Handbook"
+language = "en"
+src = "book/"
+description = "The book for Vyxen, a Godot-style game engine library written in Rust."
+
+[build]
+build-dir = "target/book"
+create-missing = false
+
+[rust]
+edition = "2024"
+
+[output.html]
+theme = "book/theme/"
+git-repository-url = "https://github.com/GlowyDeveloper/Vyxen"
+additional-js = ["book/theme/redirects.js"]
+
+[output.html.playground]
+runnable = false
