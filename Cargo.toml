@@ -34,7 +34,7 @@ debug = false
 
 [dependencies]
 getrandom = "0.3"
-hashbrown = "0.17.2"
+hashbrown = { version = "0.17.2", default-features = false }
 spin = { version = "0.12.3", default-features = false, features = ["mutex", "once", "spin_mutex", "portable-atomic"] }
 portable-atomic = "1"
 
@@ -55,3 +55,5 @@ thiserror = { version = "2.0.21", default-features = false }
 # gstreamer = "0.24.5"
 # gstreamer-video = "0.24.5"
 # gstreamer-app = "0.24.5"
+
+cafe-sys = "0.3.2"

@@ -1,8 +1,246 @@
-use std::sync::Arc;
+#![no_std]
+#![no_main]
 
-use vyxen::{AudioBus, prelude::*};
+extern crate alloc;
 
+pub mod init;
+
+use alloc::{ffi::CString, format, vec, vec::Vec};
+use core::{cell::RefCell, ffi::c_char, mem::MaybeUninit};
+
+use cafe_sys::{
+    coreinit::{
+        cache, debug,
+        foreground::ready_to_release,
+        screen::{self, Screen},
+        time::{DateTime, get_time, ticks_to_calendar_time, wait_microseconds},
+    },
+    proc_ui::{self, Status},
+};
+use log::{LevelFilter, Log, Metadata, Record};
+
+unsafe extern "C" fn save_callback() {
+    unsafe {
+        ready_to_release();
+    }
+}
+
+pub fn init_proc_ui() {
+    unsafe {
+        proc_ui::init(Some(save_callback));
+    }
+}
+
+unsafe fn proc_ui_running() -> bool {
+    unsafe {
+        match proc_ui::process_messages(1) {
+            Status::EXITING => false,
+            Status::RELEASE_FOREGROUND => {
+                proc_ui::draw_done_release();
+                true
+            }
+            _ => true,
+        }
+    }
+}
+
+pub struct ScreenConsole {
+    tv_buf: Vec<ScreenBlock>,
+    drc_buf: Vec<ScreenBlock>,
+    tv_size: u32,
+    drc_size: u32,
+    lines: Vec<CString>,
+}
+
+impl ScreenConsole {
+    const MAX_LINES: usize = 16;
+
+    pub unsafe fn init() -> Self {
+        unsafe {
+            screen::init();
+
+            let tv_size = screen::get_buffer_size(Screen::Tv);
+            let drc_size = screen::get_buffer_size(Screen::Drc);
+
+            let block = ScreenBlock([0; 256]);
+            let mut tv_buf = vec![block; tv_size.div_ceil(256) as usize];
+            let mut drc_buf = vec![block; drc_size.div_ceil(256) as usize];
+
+            screen::set_buffer(Screen::Tv, tv_buf.as_mut_ptr().cast());
+            screen::set_buffer(Screen::Drc, drc_buf.as_mut_ptr().cast());
+
+            screen::enable(Screen::Tv, 1);
+            screen::enable(Screen::Drc, 1);
+
+            let mut console = Self {
+                tv_buf,
+                drc_buf,
+                tv_size,
+                drc_size,
+                lines: Vec::with_capacity(Self::MAX_LINES),
+            };
+
+            for _ in 0..2 {
+                screen::clear_buffer(Screen::Tv, 0);
+                screen::clear_buffer(Screen::Drc, 0);
+                console.flip();
+            }
+
+            console
+        }
+    }
+
+    pub fn println(&mut self, msg: &str) {
+        if self.lines.len() >= Self::MAX_LINES {
+            self.lines.remove(0);
+        }
+        if let Ok(c_str) = CString::new(msg) {
+            self.lines.push(c_str);
+        }
+    }
+
+    pub unsafe fn draw(&mut self) {
+        unsafe {
+            screen::clear_buffer(Screen::Tv, 0);
+            screen::clear_buffer(Screen::Drc, 0);
+
+            for (row, line) in self.lines.iter().enumerate() {
+                let ptr = line.as_ptr() as *const c_char;
+                screen::put_font(Screen::Tv, 0, row as u32, ptr);
+                screen::put_font(Screen::Drc, 0, row as u32, ptr);
+            }
+
+            self.flip();
+        }
+    }
+
+    unsafe fn flip(&mut self) {
+        unsafe {
+            cache::dc_flush_range(self.tv_buf.as_mut_ptr().cast(), self.tv_size);
+            cache::dc_flush_range(self.drc_buf.as_mut_ptr().cast(), self.drc_size);
+            screen::flip_buffers(Screen::Tv);
+            screen::flip_buffers(Screen::Drc);
+        }
+    }
+}
+
+impl Drop for ScreenConsole {
+    fn drop(&mut self) {
+        unsafe {
+            screen::shutdown();
+        }
+    }
+}
+
+struct CafeLogger {
+    console: RefCell<Option<ScreenConsole>>,
+}
+
+unsafe impl Send for CafeLogger {}
+unsafe impl Sync for CafeLogger {}
+
+static LOGGER: CafeLogger = CafeLogger {
+    console: RefCell::new(None),
+};
+
+impl Log for CafeLogger {
+    fn enabled(&self, _metadata: &Metadata) -> bool {
+        true
+    }
+
+    fn log(&self, record: &Record) {
+        if !self.enabled(record.metadata()) {
+            return;
+        }
+
+        let line = format!("[{}] {}", record.level(), record.args());
+
+        if let Ok(c_line) = CString::new(line.as_str()) {
+            unsafe {
+                debug::report(c"%s\n".as_ptr(), c_line.as_ptr());
+            }
+        }
+
+        if let Ok(mut guard) = self.console.try_borrow_mut() {
+            if let Some(console) = guard.as_mut() {
+                console.println(&line);
+            }
+        }
+    }
+
+    fn flush(&self) {
+        if let Ok(mut guard) = self.console.try_borrow_mut() {
+            if let Some(console) = guard.as_mut() {
+                unsafe {
+                    console.draw();
+                }
+            }
+        }
+    }
+}
+
+pub unsafe fn init_logger(max_level: LevelFilter) {
+    unsafe {
+        *LOGGER.console.borrow_mut() = Some(ScreenConsole::init());
+    }
+    let _ = log::set_logger(&LOGGER);
+    log::set_max_level(max_level);
+}
+
+pub unsafe fn free_logger() {
+    *LOGGER.console.borrow_mut() = None;
+}
+
+unsafe extern "C" fn main() -> i32 {
+    unsafe {
+        init_proc_ui();
+        init_logger(log::LevelFilter::Info);
+
+        log::info!("Hello World!");
+        log::logger().flush();
+
+        let mut last_tm_sec = -1;
+        while proc_ui_running() {
+            let mut tm = MaybeUninit::<DateTime>::uninit();
+            ticks_to_calendar_time(get_time(), tm.as_mut_ptr());
+            let tm = tm.assume_init();
+
+            if tm.sec != last_tm_sec {
+                log::info!(
+                    "{}/{}/{} {}:{}:{} I'm still here",
+                    tm.mday,
+                    tm.mon + 1,
+                    tm.year,
+                    tm.hour,
+                    tm.min,
+                    tm.sec
+                );
+                last_tm_sec = tm.sec;
+            }
+
+            log::logger().flush();
+            wait_microseconds(16_000);
+        }
+
+        log::info!("Exiting... good bye.");
+        log::logger().flush();
+        wait_microseconds(500_000);
+
+        free_logger();
+        proc_ui::shutdown();
+    }
+
+    0
+}
+
+#[derive(Clone, Copy)]
+#[repr(C, align(256))]
+struct ScreenBlock([u8; 256]);
+
+#[cfg(false)]
 fn main() {
+    use vyxen::{AudioBus, prelude::*};
+
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("debug")).init();
 
     let speed = 200.0;

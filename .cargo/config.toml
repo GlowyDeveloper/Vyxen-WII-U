@@ -1,6 +1,9 @@
 [build]
 target = "powerpc-cafe-nintendo.json"
+
+[target.powerpc-cafe-nintendo]
 rustflags = ["--cfg", "getrandom_backend=\"custom\""]
+rustdocflags = ["--cfg", "getrandom_backend=\"custom\""]
 
 [unstable]
 build-std = ["core", "alloc", "compiler_builtins"]
