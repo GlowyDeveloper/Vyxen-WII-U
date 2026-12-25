@@ -4,143 +4,34 @@
 extern crate alloc;
 
 pub mod init;
+pub mod shaders_ffi;
 
-use alloc::{ffi::CString, format, vec, vec::Vec};
-use core::{cell::RefCell, ffi::c_char, mem::MaybeUninit};
-
+use alloc::{collections::VecDeque, ffi::CString, format, string::String};
 use cafe_sys::{
-    coreinit::{
-        cache, debug,
-        foreground::ready_to_release,
-        screen::{self, Screen},
-        time::{DateTime, get_time, ticks_to_calendar_time, wait_microseconds},
-    },
+    coreinit::{debug},
+    padscore::{kpad, wpad},
     proc_ui::{self, Status},
+    vpad,
+};
+use core::{
+    cell::RefCell,
+    ffi::{c_char, c_void},
+    mem::MaybeUninit,
 };
 use log::{LevelFilter, Log, Metadata, Record};
 
-unsafe extern "C" fn save_callback() {
-    unsafe {
-        ready_to_release();
-    }
-}
-
-pub fn init_proc_ui() {
-    unsafe {
-        proc_ui::init(Some(save_callback));
-    }
-}
-
-unsafe fn proc_ui_running() -> bool {
-    unsafe {
-        match proc_ui::process_messages(1) {
-            Status::EXITING => false,
-            Status::RELEASE_FOREGROUND => {
-                proc_ui::draw_done_release();
-                true
-            }
-            _ => true,
-        }
-    }
-}
-
-pub struct ScreenConsole {
-    tv_buf: Vec<ScreenBlock>,
-    drc_buf: Vec<ScreenBlock>,
-    tv_size: u32,
-    drc_size: u32,
-    lines: Vec<CString>,
-}
-
-impl ScreenConsole {
-    const MAX_LINES: usize = 16;
-
-    pub unsafe fn init() -> Self {
-        unsafe {
-            screen::init();
-
-            let tv_size = screen::get_buffer_size(Screen::Tv);
-            let drc_size = screen::get_buffer_size(Screen::Drc);
-
-            let block = ScreenBlock([0; 256]);
-            let mut tv_buf = vec![block; tv_size.div_ceil(256) as usize];
-            let mut drc_buf = vec![block; drc_size.div_ceil(256) as usize];
-
-            screen::set_buffer(Screen::Tv, tv_buf.as_mut_ptr().cast());
-            screen::set_buffer(Screen::Drc, drc_buf.as_mut_ptr().cast());
-
-            screen::enable(Screen::Tv, 1);
-            screen::enable(Screen::Drc, 1);
-
-            let mut console = Self {
-                tv_buf,
-                drc_buf,
-                tv_size,
-                drc_size,
-                lines: Vec::with_capacity(Self::MAX_LINES),
-            };
-
-            for _ in 0..2 {
-                screen::clear_buffer(Screen::Tv, 0);
-                screen::clear_buffer(Screen::Drc, 0);
-                console.flip();
-            }
-
-            console
-        }
-    }
-
-    pub fn println(&mut self, msg: &str) {
-        if self.lines.len() >= Self::MAX_LINES {
-            self.lines.remove(0);
-        }
-        if let Ok(c_str) = CString::new(msg) {
-            self.lines.push(c_str);
-        }
-    }
-
-    pub unsafe fn draw(&mut self) {
-        unsafe {
-            screen::clear_buffer(Screen::Tv, 0);
-            screen::clear_buffer(Screen::Drc, 0);
-
-            for (row, line) in self.lines.iter().enumerate() {
-                let ptr = line.as_ptr() as *const c_char;
-                screen::put_font(Screen::Tv, 0, row as u32, ptr);
-                screen::put_font(Screen::Drc, 0, row as u32, ptr);
-            }
-
-            self.flip();
-        }
-    }
-
-    unsafe fn flip(&mut self) {
-        unsafe {
-            cache::dc_flush_range(self.tv_buf.as_mut_ptr().cast(), self.tv_size);
-            cache::dc_flush_range(self.drc_buf.as_mut_ptr().cast(), self.drc_size);
-            screen::flip_buffers(Screen::Tv);
-            screen::flip_buffers(Screen::Drc);
-        }
-    }
-}
-
-impl Drop for ScreenConsole {
-    fn drop(&mut self) {
-        unsafe {
-            screen::shutdown();
-        }
-    }
-}
+use crate::shaders_ffi::*;
+use font8x8::legacy::BASIC_LEGACY;
 
 struct CafeLogger {
-    console: RefCell<Option<ScreenConsole>>,
+    lines: RefCell<VecDeque<String>>,
 }
 
 unsafe impl Send for CafeLogger {}
 unsafe impl Sync for CafeLogger {}
 
 static LOGGER: CafeLogger = CafeLogger {
-    console: RefCell::new(None),
+    lines: RefCell::new(VecDeque::new()),
 };
 
 impl Log for CafeLogger {
@@ -158,84 +49,475 @@ impl Log for CafeLogger {
         if let Ok(c_line) = CString::new(line.as_str()) {
             unsafe {
                 debug::report(c"%s\n".as_ptr(), c_line.as_ptr());
+                WHBLogPrint(c_line.as_ptr());
             }
         }
 
-        if let Ok(mut guard) = self.console.try_borrow_mut() {
-            if let Some(console) = guard.as_mut() {
-                console.println(&line);
+        if let Ok(mut lines) = self.lines.try_borrow_mut() {
+            if lines.len() >= MAX_LINES {
+                lines.pop_front();
+            }
+            lines.push_back(line);
+        }
+    }
+
+    fn flush(&self) {}
+}
+
+const SHADER: &[u8] = include_bytes!("precompiled_shaders/triangle.gsh");
+
+const POSITION_DATA: [f32; 16] = [
+    0.5, -0.5, 0.0, 1.0, 0.0, 0.5, 0.0, 1.0, -0.5, -0.5, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0,
+];
+const COLOR_DATA: [f32; 16] = [
+    1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0,
+];
+
+const MAX_LINES: usize = 16;
+
+const WIDTH: f32 = 854.0;
+const HEIGHT: f32 = 480.0;
+const SCALE: usize = 2;
+const COLUMNS: usize = 52;
+const MAX_VERTICES: usize = 96_000;
+
+unsafe fn create_text_buffer() -> GX2RBuffer {
+    let mut buffer = GX2RBuffer {
+        flags: GX2R_RESOURCE_BIND_VERTEX_BUFFER
+            | GX2R_RESOURCE_USAGE_CPU_READ
+            | GX2R_RESOURCE_USAGE_CPU_WRITE
+            | GX2R_RESOURCE_USAGE_GPU_READ,
+        elem_size: 16,
+        elem_count: MAX_VERTICES as u32,
+        buffer: core::ptr::null_mut::<c_void>(),
+    };
+    let ok = unsafe { GX2RCreateBuffer(&mut buffer) };
+    assert!(ok != 0, "failed to create text buffer");
+    buffer
+}
+
+struct Triangle {
+    shader_group: WHBGfxShaderGroup,
+    color_buffer: GX2RBuffer,
+    position_buffer: GX2RBuffer,
+    pub drc_log: bool,
+    text_positions: GX2RBuffer,
+    text_colors: GX2RBuffer,
+}
+
+impl Triangle {
+    pub unsafe fn new() -> Self {
+        unsafe {
+            log::info!("Creating shader groups");
+            log::logger().flush();
+
+            let mut shader_group = MaybeUninit::<WHBGfxShaderGroup>::uninit();
+            let ok = WHBGfxLoadGFDShaderGroup(
+                shader_group.as_mut_ptr(),
+                0,
+                SHADER.as_ptr() as *const c_void,
+            );
+            assert!(ok != 0, "failed to load shader group");
+            let mut shader_group = shader_group.assume_init();
+
+            let c_str = CString::new("_p2vs_location1").unwrap();
+            let ok = WHBGfxInitShaderAttribute(
+                &mut shader_group as *mut WHBGfxShaderGroup,
+                c_str.as_ptr() as *const c_char,
+                0,
+                0,
+                GX2_ATTRIB_FORMAT_FLOAT_32_32_32_32,
+            );
+            assert!(ok != 0, "shader attribute not found");
+            let c_str = CString::new("_p2vs_location0").unwrap();
+            let ok = WHBGfxInitShaderAttribute(
+                &mut shader_group as *mut WHBGfxShaderGroup,
+                c_str.as_ptr() as *const c_char,
+                1,
+                0,
+                GX2_ATTRIB_FORMAT_FLOAT_32_32_32_32,
+            );
+            assert!(ok != 0, "shader attribute not found");
+            WHBGfxInitFetchShader(&mut shader_group as *mut WHBGfxShaderGroup);
+
+            log::info!("Uploading vertex positions");
+            log::logger().flush();
+
+            let mut position_buffer = GX2RBuffer {
+                flags: GX2R_RESOURCE_BIND_VERTEX_BUFFER
+                    | GX2R_RESOURCE_USAGE_CPU_READ
+                    | GX2R_RESOURCE_USAGE_CPU_WRITE
+                    | GX2R_RESOURCE_USAGE_GPU_READ,
+                elem_size: 16,
+                elem_count: 3,
+                buffer: core::ptr::null_mut(),
+            };
+
+            GX2RCreateBuffer(&mut position_buffer as *mut GX2RBuffer);
+            let pos_upload_buffer = GX2RLockBufferEx(&mut position_buffer as *mut GX2RBuffer, 0);
+            pos_upload_buffer.copy_from(POSITION_DATA.as_ptr() as *const c_void, 48);
+            GX2RUnlockBufferEx(&mut position_buffer as *mut GX2RBuffer, 0);
+
+            log::info!("Uploading vertex colors");
+            log::logger().flush();
+
+            let mut color_buffer = GX2RBuffer {
+                flags: GX2R_RESOURCE_BIND_VERTEX_BUFFER
+                    | GX2R_RESOURCE_USAGE_CPU_READ
+                    | GX2R_RESOURCE_USAGE_CPU_WRITE
+                    | GX2R_RESOURCE_USAGE_GPU_READ,
+                elem_size: 16,
+                elem_count: 3,
+                buffer: core::ptr::null_mut(),
+            };
+
+            GX2RCreateBuffer(&mut color_buffer as *mut GX2RBuffer);
+            let col_upload_buffer = GX2RLockBufferEx(&mut color_buffer as *mut GX2RBuffer, 0);
+            col_upload_buffer.copy_from(COLOR_DATA.as_ptr() as *const c_void, 48);
+            GX2RUnlockBufferEx(&mut color_buffer as *mut GX2RBuffer, 0);
+
+            let text_positions = create_text_buffer();
+            let mut text_colors = create_text_buffer();
+
+            let data = GX2RLockBufferEx(&mut text_colors, 0).cast::<[f32; 4]>();
+            for i in 0..MAX_VERTICES {
+                data.add(i).write([1.0; 4]);
+            }
+            GX2RUnlockBufferEx(&mut text_colors, 0);
+
+            Self {
+                shader_group,
+                color_buffer,
+                position_buffer,
+                drc_log: false,
+                text_positions,
+                text_colors,
             }
         }
     }
 
-    fn flush(&self) {
-        if let Ok(mut guard) = self.console.try_borrow_mut() {
-            if let Some(console) = guard.as_mut() {
-                unsafe {
-                    console.draw();
+    pub unsafe fn destroy(mut self) {
+        log::info!("Destroying buffers");
+        log::logger().flush();
+
+        unsafe {
+            GX2RDestroyBufferEx(&mut self.position_buffer as *mut GX2RBuffer, 0);
+            GX2RDestroyBufferEx(&mut self.color_buffer as *mut GX2RBuffer, 0);
+            GX2RDestroyBufferEx(&mut self.text_positions, 0);
+            GX2RDestroyBufferEx(&mut self.text_colors, 0);
+        }
+    }
+
+    pub unsafe fn draw(&mut self) {
+        unsafe {
+            log::trace!("Updating colors");
+            log::logger().flush();
+
+            let colors = GX2RLockBufferEx(&mut self.color_buffer, 0).cast::<f32>();
+            colors.write(1.0);
+            let current = colors.add(1).read();
+            colors
+                .add(1)
+                .write(if current >= 1.0 { 0.0 } else { current + 0.01 });
+            let current = colors.add(2).read();
+            colors
+                .add(2)
+                .write(if current >= 1.0 { 0.0 } else { current + 0.01 });
+            colors.add(3).write(1.0);
+
+            let current = colors.add(4).read();
+            colors
+                .add(4)
+                .write(if current >= 1.0 { 0.0 } else { current + 0.01 });
+            colors.add(5).write(1.0);
+            let current = colors.add(6).read();
+            colors
+                .add(6)
+                .write(if current >= 1.0 { 0.0 } else { current + 0.01 });
+            colors.add(7).write(1.0);
+
+            let current = colors.add(8).read();
+            colors
+                .add(8)
+                .write(if current >= 1.0 { 0.0 } else { current + 0.01 });
+            let current = colors.add(9).read();
+            colors
+                .add(9)
+                .write(if current >= 1.0 { 0.0 } else { current + 0.01 });
+            colors.add(10).write(1.0);
+            colors.add(11).write(1.0);
+
+            GX2RUnlockBufferEx(&mut self.color_buffer, 0);
+
+            WHBGfxBeginRender();
+
+            log::trace!("Rendering TV");
+            log::logger().flush();
+
+            WHBGfxBeginRenderTV();
+            WHBGfxClearColor(0.0, 0.0, 1.0, 1.0);
+            GX2SetFetchShader(&mut self.shader_group.fetch_shader as *mut GX2FetchShader);
+            GX2SetVertexShader(self.shader_group.vertex_shader);
+            GX2SetPixelShader(self.shader_group.pixel_shader);
+            GX2RSetAttributeBuffer(&self.position_buffer, 0, 16, 0);
+            GX2RSetAttributeBuffer(&self.color_buffer, 1, 16, 0);
+            GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLES, 3, 0, 1);
+            WHBGfxFinishRenderTV();
+
+            log::trace!("Rendering DRC");
+            log::logger().flush();
+
+            WHBGfxBeginRenderDRC();
+            if self.drc_log {
+                WHBGfxClearColor(0.0, 0.0, 0.0, 1.0);
+                GX2SetFetchShader(&mut self.shader_group.fetch_shader as *mut GX2FetchShader);
+                GX2SetVertexShader(self.shader_group.vertex_shader);
+                GX2SetPixelShader(self.shader_group.pixel_shader);
+                if let Ok(lines) = LOGGER.lines.try_borrow() {
+                    self.draw_log(&lines);
+                }
+            } else {
+                WHBGfxClearColor(1.0, 0.0, 1.0, 1.0);
+                GX2SetFetchShader(&mut self.shader_group.fetch_shader as *mut GX2FetchShader);
+                GX2SetVertexShader(self.shader_group.vertex_shader);
+                GX2SetPixelShader(self.shader_group.pixel_shader);
+                GX2RSetAttributeBuffer(&self.position_buffer, 0, 16, 0);
+                GX2RSetAttributeBuffer(&self.color_buffer, 1, 16, 0);
+                GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLES, 3, 0, 1);
+            }
+            WHBGfxFinishRenderDRC();
+            WHBGfxFinishRender();
+        }
+    }
+
+    unsafe fn draw_log(&mut self, lines: &VecDeque<String>) {
+        unsafe {
+            let data = GX2RLockBufferEx(&mut self.text_positions, 0).cast::<[f32; 4]>();
+            let mut count = 0;
+
+            for (row, line) in lines.iter().enumerate() {
+                for (column, ch) in line.chars().take(COLUMNS).enumerate() {
+                    let code = if ch.is_ascii() {
+                        ch as usize
+                    } else {
+                        b'?' as usize
+                    };
+
+                    for (y, &bits) in BASIC_LEGACY[code].iter().enumerate() {
+                        let mut x = 0;
+                        while x < 8 {
+                            if bits & (1 << x) == 0 {
+                                x += 1;
+                                continue;
+                            }
+                            let start = x;
+                            while x < 8 && bits & (1 << x) != 0 {
+                                x += 1;
+                            }
+                            if count + 6 > MAX_VERTICES {
+                                break;
+                            }
+
+                            let left = 8 + (column * 8 + start) * SCALE;
+                            let right = 8 + (column * 8 + x) * SCALE;
+                            let top = 8 + (row * 10 + y) * SCALE;
+                            let bottom = top + SCALE;
+
+                            let x0 = left as f32 / WIDTH * 2.0 - 1.0;
+                            let x1 = right as f32 / WIDTH * 2.0 - 1.0;
+                            let y0 = 1.0 - bottom as f32 / HEIGHT * 2.0;
+                            let y1 = 1.0 - top as f32 / HEIGHT * 2.0;
+
+                            for (px, py) in
+                                [(x0, y0), (x1, y0), (x1, y1), (x0, y0), (x1, y1), (x0, y1)]
+                            {
+                                data.add(count).write([px, py, 0.0, 1.0]);
+                                count += 1;
+                            }
+                        }
+                    }
                 }
             }
+
+            GX2RUnlockBufferEx(&mut self.text_positions, 0);
+
+            if count > 0 {
+                GX2RSetAttributeBuffer(&self.text_positions, 0, 16, 0);
+                GX2RSetAttributeBuffer(&self.text_colors, 1, 16, 0);
+                GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLES, count as u32, 0, 1);
+            }
+        }
+    }
+
+    pub unsafe fn update(&mut self, x: f32, y: f32) {
+        unsafe {
+            if x.abs() >= 0.15 {
+                log::trace!("Updating x positions");
+                log::logger().flush();
+
+                let add = x * 0.02;
+
+                let colors = GX2RLockBufferEx(&mut self.position_buffer, 0).cast::<f32>();
+                let current = colors.read();
+                colors.write(current + add);
+                let current = colors.add(4).read();
+                colors.add(4).write(current + add);
+                let current = colors.add(8).read();
+                colors.add(8).write(current + add);
+
+                GX2RUnlockBufferEx(&mut self.position_buffer, 0);
+            }
+            if y.abs() >= 0.15 {
+                log::trace!("Updating y positions");
+                log::logger().flush();
+
+                let add = y * 0.02;
+
+                let colors = GX2RLockBufferEx(&mut self.position_buffer, 0).cast::<f32>();
+                let current = colors.add(1).read();
+                colors.add(1).write(current + add);
+                let current = colors.add(5).read();
+                colors.add(5).write(current + add);
+                let current = colors.add(9).read();
+                colors.add(9).write(current + add);
+
+                GX2RUnlockBufferEx(&mut self.position_buffer, 0);
+            }
         }
     }
 }
 
-pub unsafe fn init_logger(max_level: LevelFilter) {
+pub unsafe extern "C" fn main() -> i32 {
     unsafe {
-        *LOGGER.console.borrow_mut() = Some(ScreenConsole::init());
-    }
-    let _ = log::set_logger(&LOGGER);
-    log::set_max_level(max_level);
-}
-
-pub unsafe fn free_logger() {
-    *LOGGER.console.borrow_mut() = None;
-}
-
-unsafe extern "C" fn main() -> i32 {
-    unsafe {
-        init_proc_ui();
-        init_logger(log::LevelFilter::Info);
+        WHBProcInit();
+        WHBLogUdpInit();
+        let _ = log::set_logger(&LOGGER);
+        log::set_max_level(log::LevelFilter::Info);
 
         log::info!("Hello World!");
+        log::info!("Initilizing Inputs");
         log::logger().flush();
 
-        let mut last_tm_sec = -1;
-        while proc_ui_running() {
-            let mut tm = MaybeUninit::<DateTime>::uninit();
-            ticks_to_calendar_time(get_time(), tm.as_mut_ptr());
-            let tm = tm.assume_init();
+        vpad::init();
+        kpad::init();
 
-            if tm.sec != last_tm_sec {
-                log::info!(
-                    "{}/{}/{} {}:{}:{} I'm still here",
-                    tm.mday,
-                    tm.mon + 1,
-                    tm.year,
-                    tm.hour,
-                    tm.min,
-                    tm.sec
-                );
-                last_tm_sec = tm.sec;
+        log::info!("Initilizing triangle");
+        log::logger().flush();
+
+        log::info!("Starting GX2");
+        assert!(WHBGfxInit() != 0, "WHBGfxInit failed");
+
+        log::info!("GX2 started");
+
+        let mut triangle = Triangle::new();
+        log::info!("Triangle ready");
+        let mut first_frame = true;
+
+        let mut vpad_buffer = vpad::Status::default();
+        let mut kpad_controllers = [KPADWrapper::default(); 4];
+
+        log::logger().flush();
+
+        while WHBProcIsRunning() == 1 {
+            update_inputs(&mut vpad_buffer, &mut kpad_controllers);
+            if button_pressed(vpad::Button::B, &vpad_buffer) {
+                cafe_sys::sysapp::launch_menu();
+            }
+            if vpad_buffer.trigger.contains(vpad::Button::A) {
+                triangle.drc_log = !triangle.drc_log;
             }
 
-            log::logger().flush();
-            wait_microseconds(16_000);
+            triangle.update(vpad_buffer.left_stick.x, vpad_buffer.left_stick.y);
+
+            triangle.draw();
+            if first_frame {
+                log::info!("First frame done");
+                first_frame = false;
+            }
         }
 
-        log::info!("Exiting... good bye.");
+        log::info!("Exiting");
+        log::info!("Freeing inputs");
         log::logger().flush();
-        wait_microseconds(500_000);
 
-        free_logger();
-        proc_ui::shutdown();
+        vpad::shutdown();
+        kpad::deinit();
+
+        log::info!("Dropping triangle");
+        log::logger().flush();
+        triangle.destroy();
+
+        WHBGfxShutdown();
+        WHBLogUdpDeinit();
+        WHBProcShutdown();
     }
 
     0
 }
 
-#[derive(Clone, Copy)]
-#[repr(C, align(256))]
-struct ScreenBlock([u8; 256]);
+#[derive(Copy, Clone)]
+struct KPADWrapper {
+    connected: bool,
+    extension_type: wpad::DeviceType,
+    status: Option<kpad::Status>,
+}
+
+impl Default for KPADWrapper {
+    fn default() -> Self {
+        Self {
+            connected: false,
+            extension_type: wpad::DeviceType::CORE,
+            status: None,
+        }
+    }
+}
+
+unsafe fn update_inputs(vpad_buffer: &mut vpad::Status, kpad_controllers: &mut [KPADWrapper; 4]) {
+    unsafe {
+        let mut error = MaybeUninit::<vpad::Error>::uninit();
+
+        vpad::read(
+            vpad::Channel::C0,
+            vpad_buffer as *mut vpad::Status,
+            1,
+            error.as_mut_ptr(),
+        );
+
+        let _error = error.assume_init();
+
+        for i in 0..kpad_controllers.len() {
+            let channel = match i {
+                0 => wpad::Channel::C0,
+                1 => wpad::Channel::C1,
+                2 => wpad::Channel::C2,
+                3 => wpad::Channel::C3,
+                _ => continue,
+            };
+
+            if wpad::probe(
+                channel,
+                &mut kpad_controllers[i].extension_type as *mut wpad::DeviceType,
+            ) != wpad::Error::NONE
+            {
+                kpad_controllers[i].connected = false;
+                kpad_controllers[i].status = None;
+                continue;
+            }
+
+            kpad_controllers[i].connected = true;
+
+            let mut status = MaybeUninit::<kpad::Status>::zeroed();
+
+            kpad::read(channel, status.as_mut_ptr(), 1);
+
+            kpad_controllers[i].status = Some(status.assume_init());
+        }
+    }
+}
+
+fn button_pressed(button: vpad::Button, vpad_buffer: &vpad::Status) -> bool {
+    vpad_buffer.hold.contains(button)
+}
 
 #[cfg(false)]
 fn main() {

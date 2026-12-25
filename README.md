@@ -8,6 +8,10 @@
 
 An unoffical fork of the Vyxen project, edited to be made for the WII U.
 
+## Building
+
+To build, use `python ./build.py build` instead of cargo due to wut issues.
+
 ## TO-DO
 
 A list that needs to be done before this iss a match to Vyxen.

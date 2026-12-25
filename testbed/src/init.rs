@@ -1,51 +1,20 @@
-//! Adapted from [crate_rt](https://github.com)
+//! Adapted from [cafe_rt](https://github.com/rust-wiiu/cafe-rt)
 
 use cafe_sys::coreinit;
 
 core::arch::global_asm!(
-    ".section .crt0, \"ax\", @progbits",
-    ".global __rpx_start",
-    "__rpx_start:",
-    "stwu 1, -0x10(1)",
-    "mflr 0",
-    "stw 0, 0x14(1)",
-    "stw 3, 0x8(1)",
-    "stw 4, 0xC(1)",
-    "bl {debugger}",
-    "cmpwi 3,0x0",
-    "beq init_wut",
-    "li 3, 2",
-    "lis 4, {main}@h",
-    "ori 4,4, {main}@l",
-    "lis 5, {init}@h",
-    "ori 5,5, {init}@l",
-    "tw 0x1f, 30, 0",
-    "init_wut:",
-    "bl {init}",
-    "lwz 3, 0x8(1)",
-    "lwz 4, 0xC(1)",
-    "bl {main}",
-    "addi 1, 1, 0x10",
-    "b {exit}",
-    debugger = sym debugger,
-    init = sym __init,
+    ".section .text.main_entry, \"ax\", @progbits",
+    ".global main",
+    "main:",
+    "b {main}",
+    ".section .text.wut_stubs, \"ax\", @progbits",
+    ".global __init_wut",
+    ".global __fini_wut",
+    "__init_wut:",
+    "__fini_wut:",
+    "blr",
     main = sym crate::main,
-    exit = sym exit,
 );
-
-#[inline(never)]
-unsafe extern "C" fn debugger() -> i32 {
-    unsafe { coreinit::debug::is_debugger_initialized() }
-}
-
-#[inline(never)]
-unsafe extern "C" fn exit(code: i32) -> ! {
-    unsafe { coreinit::exit::exit(code) }
-}
-
-#[inline(never)]
-unsafe extern "C" fn __init() {}
-
 use core::alloc::{GlobalAlloc, Layout};
 
 struct CafeAllocator;
